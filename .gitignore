@@ -3,3 +3,50 @@
 /.venv
 
 output.wav
+
+# =========================
+# Python
+# =========================
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.so
+
+# Virtual environment
+.venv/
+venv/
+env/
+
+# =========================
+# Audio files (generated + refs)
+# =========================
+*.wav
+*.mp3
+*.flac
+*.ogg
+*.m4a
+
+# If you want to keep a specific audio example:
+#!example.wav
+
+# =========================
+# XTTS temp / runtime
+# =========================
+xtts_server/tmp/
+flagged/
+
+# =========================
+# Logs
+# =========================
+*.log
+
+# =========================
+# Mac
+# =========================
+.DS_Store
+
+# =========================
+# Model downloads (optional)
+# =========================
+tts_models/
