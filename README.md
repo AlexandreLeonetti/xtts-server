@@ -1,13 +1,13 @@
 # xtts-server
 #python version : Python 3.11.14
 
-Local FastAPI server for XTTS v2 voice cloning with two configured reference voices:
-- French (`fr`) via `xtts_server/ref_fr.wav`
-- Chinese (`zh-cn`) via `xtts_server/ref_zh.wav`
+Local FastAPI server for XTTS v2 voice cloning with multiple configured voices.
 
 ## What this server exposes
 
 - `GET /health`: basic service/model/reference-file status
+- `GET /voices`: configured voices and reference file availability
+- `POST /tts/{voice_id}`: synthesize with a configured voice
 - `POST /tts`: synthesize speech and return raw WAV bytes (`audio/wav`)
 
 Base URL (default): `http://127.0.0.1:8008`
@@ -32,12 +32,22 @@ pip install TTS fastapi uvicorn soundfile
 
 ## Required reference files
 
-The server expects these files to exist:
+Place reference WAV files inside `xtts_server/`:
 
-- `xtts_server/ref_fr.wav`
+- `xtts_server/ref_fr_male.wav`
+- `xtts_server/ref_fr_female.wav`
 - `xtts_server/ref_zh.wav`
 
-If missing, `/tts` will return `500` with `Missing reference file: ...`.
+Voice mapping:
+
+- `fr_male` -> language `fr`, ref `ref_fr_male.wav`
+- `fr_female` -> language `fr`, ref `ref_fr_female.wav`
+- `zh` -> language `zh-cn`, ref `ref_zh.wav`
+
+Legacy mode (without `voice`) still supports:
+
+- `fr` with `xtts_server/ref_fr.wav`
+- `zh-cn` with `xtts_server/ref_zh.wav`
 
 ## Run the server
 
@@ -64,18 +74,55 @@ Example response:
   "ok": true,
   "model": "xtts_v2",
   "ref_fr_exists": true,
-  "ref_zh_exists": true
+  "ref_zh_exists": true,
+  "voices": {
+    "fr_male": {"language": "fr", "ref_filename": "ref_fr_male.wav", "exists": true},
+    "fr_female": {"language": "fr", "ref_filename": "ref_fr_female.wav", "exists": true},
+    "zh": {"language": "zh-cn", "ref_filename": "ref_zh.wav", "exists": true}
+  }
 }
 ```
 
-### `POST /tts`
+### `GET /voices`
+
+Request:
+
+```bash
+curl http://127.0.0.1:8008/voices
+```
+
+Response shape:
+
+```json
+{
+  "fr_male": {"language": "fr", "ref_filename": "ref_fr_male.wav", "exists": true},
+  "fr_female": {"language": "fr", "ref_filename": "ref_fr_female.wav", "exists": true},
+  "zh": {"language": "zh-cn", "ref_filename": "ref_zh.wav", "exists": true}
+}
+```
+
+### `POST /tts/{voice_id}`
 
 Request body:
 
 ```json
 {
   "text": "string, required, max 500 chars",
-  "language": "fr | zh-cn",
+  "format": "optional, only wav is accepted"
+}
+```
+
+Supported `voice_id`: `fr_male`, `fr_female`, `zh`
+
+### `POST /tts` (legacy + unified)
+
+Request body:
+
+```json
+{
+  "text": "string, required, max 500 chars",
+  "voice": "optional: fr_male | fr_female | zh",
+  "language": "required if voice is absent: fr | zh-cn",
   "ref": "optional: fr for French, zh for Chinese",
   "format": "optional, only wav is accepted"
 }
@@ -85,6 +132,7 @@ Validation rules enforced by the server:
 
 - `text` must be non-empty after trim
 - max text length is `500` characters
+- if `voice` is provided, server ignores `language` and `ref` and uses voice mapping
 - `language` must be exactly `fr` or `zh-cn`
 - if `language=fr`, `ref` may be omitted or set to `fr`
 - if `language=zh-cn`, `ref` may be omitted or set to `zh`
@@ -98,7 +146,43 @@ Response:
 
 ## curl examples
 
-French:
+`POST /tts/fr_male`:
+
+```bash
+curl -X POST http://127.0.0.1:8008/tts/fr_male \
+  -H "Content-Type: application/json" \
+  -d '{"text":"Salut, je suis la voix masculine française."}' \
+  --output out_fr_male.wav
+```
+
+`POST /tts/fr_female`:
+
+```bash
+curl -X POST http://127.0.0.1:8008/tts/fr_female \
+  -H "Content-Type: application/json" \
+  -d '{"text":"Bonjour, je suis la voix féminine française."}' \
+  --output out_fr_female.wav
+```
+
+`POST /tts/zh`:
+
+```bash
+curl -X POST http://127.0.0.1:8008/tts/zh \
+  -H "Content-Type: application/json" \
+  -d '{"text":"你好！我叫Alex。"}' \
+  --output out_zh.wav
+```
+
+Unified `POST /tts` with `voice`:
+
+```bash
+curl -X POST http://127.0.0.1:8008/tts \
+  -H "Content-Type: application/json" \
+  -d '{"voice":"fr_male","text":"Salut ! Je m\u0027appelle Alex."}' \
+  --output out_fr.wav
+```
+
+Legacy French:
 
 ```bash
 curl -X POST http://127.0.0.1:8008/tts \
@@ -107,7 +191,7 @@ curl -X POST http://127.0.0.1:8008/tts \
   --output out_fr.wav
 ```
 
-Chinese:
+Legacy Chinese:
 
 ```bash
 curl -X POST http://127.0.0.1:8008/tts \
@@ -138,12 +222,15 @@ curl -i -X POST http://127.0.0.1:8008/tts \
 
 - `400 Field 'text' is required and cannot be empty.`
 - `400 Text too long: max 500 characters.`
+- `400 Field 'language' is required when 'voice' is not provided.`
 - `400 Unsupported language. Allowed values: "fr", "zh-cn".`
+- `400 Unknown voice_id '...'. Allowed values: fr_male, fr_female, zh` (for `/tts` with `voice`)
 - `400 Unsupported format. Only "wav" is allowed.`
 - `400 For language="fr", ref must be "fr" if provided.`
 - `400 For language="zh-cn", ref must be "zh" if provided.`
 - `500 Model is not initialized.`
-- `500 Missing reference file: ref_fr.wav|ref_zh.wav`
+- `500 Missing reference file: <filename>`
+- `500 Missing reference file: <filename> for voice_id=<voice_id>`
 - `500 TTS generation failed: ...`
 
 ## Operational notes

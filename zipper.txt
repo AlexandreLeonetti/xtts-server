@@ -1,0 +1,15 @@
+zip -r project.zip . \
+  -x "venv/*" \
+     "build/*" \
+     "assets/*" \
+     "g2pW/*" \
+     "__pycache__/*" \
+     "*.pyc" \
+     ".venv/*" \
+     "*.DS_Store"
+
+
+
+
+
+ffmpeg -y -i ref_fr_female.mp3 -ar 22050 -ac 1 -c:a pcm_s16le ref_fr_female.wav

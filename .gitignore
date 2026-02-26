@@ -3,7 +3,7 @@
 /.venv
 
 output.wav
-
+*.zip
 # =========================
 # Python
 # =========================
@@ -29,6 +29,12 @@ env/
 
 # If you want to keep a specific audio example:
 #!example.wav
+
+# XTTS reference voices are local runtime assets
+xtts_server/ref_fr_male.wav
+xtts_server/ref_fr_female.wav
+xtts_server/ref_zh.wav
+xtts_server/ref_fr.wav
 
 # =========================
 # XTTS temp / runtime
