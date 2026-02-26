@@ -27,7 +27,7 @@ From project root:
 python3 -m venv .venv
 source .venv/bin/activate
 pip install --upgrade pip
-pip install TTS fastapi uvicorn soundfile
+pip install TTS fastapi uvicorn soundfile numpy
 ```
 
 ## Required reference files
@@ -108,7 +108,14 @@ Request body:
 ```json
 {
   "text": "string, required, max 500 chars",
-  "format": "optional, only wav is accepted"
+  "format": "optional, only wav is accepted",
+  "split_sentences": "optional, default true",
+  "silence_ms": "optional, default 120, range [0, 1000]",
+  "temperature": "optional, default 0.35, range [0.0, 2.0]",
+  "top_p": "optional, default 0.90, range (0.0, 1.0]",
+  "repetition_penalty": "optional, default 1.15, range [1.0, 2.0]",
+  "speed": "optional, default 1.0, range [0.5, 2.0]",
+  "max_chunk_chars": "optional, default 220, range [50, 1000]"
 }
 ```
 
@@ -124,7 +131,14 @@ Request body:
   "voice": "optional: fr_male | fr_female | zh",
   "language": "required if voice is absent: fr | zh-cn",
   "ref": "optional: fr for French, zh for Chinese",
-  "format": "optional, only wav is accepted"
+  "format": "optional, only wav is accepted",
+  "split_sentences": "optional, default true",
+  "silence_ms": "optional, default 120, range [0, 1000]",
+  "temperature": "optional, default 0.35, range [0.0, 2.0]",
+  "top_p": "optional, default 0.90, range (0.0, 1.0]",
+  "repetition_penalty": "optional, default 1.15, range [1.0, 2.0]",
+  "speed": "optional, default 1.0, range [0.5, 2.0]",
+  "max_chunk_chars": "optional, default 220, range [50, 1000]"
 }
 ```
 
@@ -137,6 +151,10 @@ Validation rules enforced by the server:
 - if `language=fr`, `ref` may be omitted or set to `fr`
 - if `language=zh-cn`, `ref` may be omitted or set to `zh`
 - `format` must be `wav` (case-insensitive check)
+- if `split_sentences=true`, text is split on sentence boundaries/newlines then synthesized chunk-by-chunk
+- chunk boundaries are joined with silence of `silence_ms` milliseconds
+- long chunks are hard-split at `max_chunk_chars` (preferring comma/semicolon/space boundaries)
+- decoding controls are forwarded when supported by your installed XTTS version (`temperature`, `top_p`, `repetition_penalty`, `speed`)
 
 Response:
 
@@ -180,6 +198,34 @@ curl -X POST http://127.0.0.1:8008/tts \
   -H "Content-Type: application/json" \
   -d '{"voice":"fr_male","text":"Salut ! Je m\u0027appelle Alex."}' \
   --output out_fr.wav
+```
+
+Default request (uses defaults including sentence splitting and decoding controls):
+
+```bash
+curl -X POST http://127.0.0.1:8008/tts \
+  -H "Content-Type: application/json" \
+  -d '{"voice":"fr_female","text":"Bonjour. Comment ça va ? Très bien !"}' \
+  --output out_default.wav
+```
+
+Request with explicit split/decoding controls:
+
+```bash
+curl -X POST http://127.0.0.1:8008/tts \
+  -H "Content-Type: application/json" \
+  -d '{
+    "text":"Bonjour. Comment ça va ? Très bien !",
+    "voice":"fr_female",
+    "split_sentences":true,
+    "silence_ms":120,
+    "temperature":0.35,
+    "top_p":0.9,
+    "repetition_penalty":1.15,
+    "speed":1.0,
+    "max_chunk_chars":220
+  }' \
+  --output out_controlled.wav
 ```
 
 Legacy French:
