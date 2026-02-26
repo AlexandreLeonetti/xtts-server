@@ -9,13 +9,13 @@ curl -s "$BASE/health" | jq .
 echo "Generating fr_male..."
 curl -sS -X POST "$BASE/tts/fr_male" \
   -H "Content-Type: application/json" \
-  -d '{"text":"Salut ! Je m\u0027appelle Alex. Test voix masculine."}' \
+  -d '{"text":"Salut ! Je suis Alex. ceci est un Test de voix masculine."}' \
   --output out_fr_male.wav
 
 echo "Generating fr_female..."
 curl -sS -X POST "$BASE/tts/fr_female" \
   -H "Content-Type: application/json" \
-  -d '{"text":"Salut ! Je m\u0027appelle Alex. Test voix f\u00e9minine."}' \
+  -d '{"text":"Salut ! Je suis Alex. ceci est un Test de voix f\u00e9minine."}' \
   --output out_fr_female.wav
 
 echo "Generating zh..."
