@@ -35,6 +35,8 @@ app = FastAPI(title="XTTS v2 Local Server")
 tts: Optional[TTS] = None
 _DECODING_KWARGS_SUPPORTED: Optional[bool] = None
 _DECODING_KWARGS_WARNING_LOGGED = False
+_SPLIT_SENTENCES_KWARG_SUPPORTED: Optional[bool] = None
+_SPLIT_SENTENCES_WARNING_LOGGED = False
 
 
 class TTSRequest(BaseModel):
@@ -180,6 +182,19 @@ def _split_text_into_chunks(text: str, max_chunk_chars: int) -> list[str]:
     return [chunk for chunk in chunks if chunk]
 
 
+def _log_chunking_sanity_check() -> None:
+    sample = "Bonjour. Comment ça va ? Très bien !"
+    chunks = _split_text_into_chunks(sample, max_chunk_chars=80)
+    if len(chunks) == 1:
+        logger.info("Chunking sanity check passed max_chunk_chars=80 chunks=%s", chunks)
+    else:
+        logger.warning(
+            "Chunking sanity check failed max_chunk_chars=80 expected=1 got=%d chunks=%s",
+            len(chunks),
+            chunks,
+        )
+
+
 def _trim_silence(
     audio: np.ndarray, sr: int, threshold_db: float = -40.0, pad_ms: int = 50
 ) -> np.ndarray:
@@ -228,6 +243,8 @@ def _synthesize_chunk_to_file(
 ) -> None:
     global _DECODING_KWARGS_SUPPORTED
     global _DECODING_KWARGS_WARNING_LOGGED
+    global _SPLIT_SENTENCES_KWARG_SUPPORTED
+    global _SPLIT_SENTENCES_WARNING_LOGGED
     global tts
 
     if tts is None:
@@ -239,26 +256,57 @@ def _synthesize_chunk_to_file(
         "language": language,
         "file_path": str(chunk_path),
     }
-    kwargs_with_controls = {**base_kwargs, **decoding_kwargs}
+    decoding_keys = tuple(decoding_kwargs.keys())
 
-    if _DECODING_KWARGS_SUPPORTED is False:
-        tts.tts_to_file(**base_kwargs)
-        return
+    supports_split = _SPLIT_SENTENCES_KWARG_SUPPORTED is not False
+    supports_decoding = _DECODING_KWARGS_SUPPORTED is not False
 
-    try:
-        tts.tts_to_file(**kwargs_with_controls)
-        _DECODING_KWARGS_SUPPORTED = True
-    except TypeError as exc:
-        if "unexpected keyword argument" not in str(exc):
-            raise
+    candidate_kwargs: list[dict[str, Any]] = []
+    if supports_split and supports_decoding:
+        candidate_kwargs.append({**base_kwargs, "split_sentences": False, **decoding_kwargs})
+    if supports_split:
+        candidate_kwargs.append({**base_kwargs, "split_sentences": False})
+    if supports_decoding:
+        candidate_kwargs.append({**base_kwargs, **decoding_kwargs})
+    candidate_kwargs.append(base_kwargs)
 
-        _DECODING_KWARGS_SUPPORTED = False
-        if not _DECODING_KWARGS_WARNING_LOGGED:
-            logger.warning(
-                "XTTS library does not support decoding controls; falling back to default decoding kwargs."
-            )
-            _DECODING_KWARGS_WARNING_LOGGED = True
-        tts.tts_to_file(**base_kwargs)
+    tried_signatures: set[tuple[str, ...]] = set()
+    last_type_error: Optional[TypeError] = None
+
+    for kwargs in candidate_kwargs:
+        signature = tuple(sorted(kwargs.keys()))
+        if signature in tried_signatures:
+            continue
+        tried_signatures.add(signature)
+        try:
+            tts.tts_to_file(**kwargs)
+            _SPLIT_SENTENCES_KWARG_SUPPORTED = "split_sentences" in kwargs
+            _DECODING_KWARGS_SUPPORTED = any(key in kwargs for key in decoding_keys)
+            return
+        except TypeError as exc:
+            if "unexpected keyword argument" not in str(exc):
+                raise
+
+            last_type_error = exc
+            error_text = str(exc)
+            if "split_sentences" in error_text:
+                if not _SPLIT_SENTENCES_WARNING_LOGGED:
+                    logger.warning(
+                        "XTTS library does not support split_sentences kwarg; continuing without it."
+                    )
+                    _SPLIT_SENTENCES_WARNING_LOGGED = True
+                _SPLIT_SENTENCES_KWARG_SUPPORTED = False
+            elif any(key in error_text for key in decoding_keys):
+                if not _DECODING_KWARGS_WARNING_LOGGED:
+                    logger.warning(
+                        "XTTS library does not support decoding controls; falling back to default decoding kwargs."
+                    )
+                    _DECODING_KWARGS_WARNING_LOGGED = True
+                _DECODING_KWARGS_SUPPORTED = False
+
+    if last_type_error is not None:
+        raise last_type_error
+    raise RuntimeError("Failed to synthesize chunk with all XTTS invocation fallbacks.")
 
 
 def _resolve_voice(voice_id: str, status_code: int = 404) -> dict[str, Any]:
@@ -310,6 +358,7 @@ def _synthesize_wav(
     )
     if not chunks:
         chunks = [normalized_text]
+    logger.info("Packed chunks=%s", chunks)
     logger.info("Request chunking number_of_chunks=%d split_sentences=%s", len(chunks), split_sentences)
 
     final_temperature = temperature if temperature is not None else 0.35
@@ -423,6 +472,7 @@ def startup_event() -> None:
     global tts
 
     TMP_DIR.mkdir(parents=True, exist_ok=True)
+    _log_chunking_sanity_check()
 
     logger.info("Loading XTTS v2 model into memory...")
     tts = TTS("tts_models/multilingual/multi-dataset/xtts_v2")
